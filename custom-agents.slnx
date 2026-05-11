@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="AgentDemo/AgentDemo.csproj" />
+  <Project Path="ProductionAssistant/ProductionAssistant.csproj" />
+  <Project Path="OneOSAssistant/OneOSAssistant.csproj" />
+</Solution>

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OneOS Assistant</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <nav id="activity-rail" aria-label="Activity">
+      <button class="active" data-panel="chat" title="Chat">C</button>
+      <button data-panel="runs" title="Runs">R</button>
+      <button data-panel="graph" title="Architecture">G</button>
+      <button data-panel="policy" title="Policy">P</button>
+    </nav>
+
+    <aside id="sidebar">
+      <header>
+        <div class="brand">
+          <span class="brand-mark">1</span>
+          <div>
+            <h1>OneOS Assistant</h1>
+            <p>Car rental & subscription platform</p>
+          </div>
+        </div>
+
+        <div class="field-grid">
+          <label>
+            <span>User</span>
+            <input id="user-id" type="text" value="maria.ops" />
+          </label>
+          <label>
+            <span>Role</span>
+            <select id="role">
+              <option value="operations">Operations</option>
+              <option value="support">Support</option>
+              <option value="accounting">Accounting</option>
+              <option value="admin">Admin</option>
+            </select>
+          </label>
+        </div>
+
+        <button id="new-chat" type="button">New conversation</button>
+      </header>
+
+      <section class="sidebar-section">
+        <h2>Page Context</h2>
+        <label>
+          <span>Module</span>
+          <select id="context-module">
+            <option value="support">Support</option>
+            <option value="vehicle">Vehicle</option>
+            <option value="contract">Contract</option>
+            <option value="invoice">Invoice</option>
+            <option value="payment">Payment</option>
+          </select>
+        </label>
+        <label>
+          <span>Entity</span>
+          <input id="context-entity" type="text" value="sub_4711" />
+        </label>
+        <label>
+          <span>Route</span>
+          <input id="context-route" type="text" value="/backoffice/subscriptions/sub_4711" />
+        </label>
+      </section>
+
+      <section class="sidebar-section">
+        <h2>Conversations</h2>
+        <ul id="conversations"></ul>
+      </section>
+
+      <section class="sidebar-section modules">
+        <h2>Module Agents</h2>
+        <ul id="module-list"></ul>
+      </section>
+    </aside>
+
+    <main>
+      <header id="chat-header">
+        <div>
+          <h2 id="chat-title">Create a conversation</h2>
+          <span id="chat-status"></span>
+        </div>
+        <div class="header-pills" aria-label="Runtime">
+          <span>Germany West Central</span>
+          <span>Modular Monolith</span>
+          <span>Support RAG</span>
+          <span>Resumable</span>
+        </div>
+      </header>
+
+      <section id="transcript" aria-live="polite"></section>
+
+      <section id="prompt-strip" aria-label="Prompt presets">
+        <button data-prompt="Warum wurde dem Kunden im April eine Zusatzgebuehr berechnet?">Invoice dispute</button>
+        <button data-prompt="Warum ist dieses Fahrzeug nicht buchbar?">Vehicle availability</button>
+        <button data-prompt="Wie erklaere ich Zusatzkilometer an den Kunden?">Support answer</button>
+        <button data-prompt="Erstelle eine Gutschrift fuer diese Rechnung.">Approval flow</button>
+      </section>
+
+      <form id="composer">
+        <textarea id="input" rows="2" placeholder="Ask about subscriptions, vehicles, invoices, payments, or support manuals..."></textarea>
+        <button type="submit">Send</button>
+      </form>
+    </main>
+
+    <aside id="inspector">
+      <section id="ai-notice" aria-label="AI disclosure">
+        <strong>AI assistant</strong>
+        <p>Demo architecture only. It shows routing, tools, policies, and approvals without touching real business data.</p>
+      </section>
+
+      <section id="run-summary">
+        <h2>Current Run</h2>
+        <dl class="metrics">
+          <div><dt>Trace</dt><dd id="metric-trace">-</dd></div>
+          <div><dt>Run</dt><dd id="metric-run">-</dd></div>
+          <div><dt>Intent</dt><dd id="metric-intent">-</dd></div>
+          <div><dt>Mode</dt><dd id="metric-mode">-</dd></div>
+          <div><dt>Tenant</dt><dd id="metric-tenant">-</dd></div>
+          <div><dt>Region</dt><dd id="metric-region">-</dd></div>
+        </dl>
+      </section>
+
+      <section>
+        <h2>Agent Graph</h2>
+        <div id="agent-graph" class="graph"></div>
+      </section>
+
+      <section>
+        <h2>Timeline</h2>
+        <ol id="run-timeline" class="timeline"></ol>
+      </section>
+
+      <section id="policy-section">
+        <h2>Policy</h2>
+        <ul id="policy-list" class="policy-list"></ul>
+      </section>
+
+      <section id="citations-section" hidden>
+        <h2>Citations</h2>
+        <ul id="citations" class="citations"></ul>
+      </section>
+
+      <section>
+        <h2>Data Rights</h2>
+        <p class="hint">Export or erase the current demo user's conversations.</p>
+        <div class="data-actions">
+          <button id="export-data" type="button">Export</button>
+          <button id="delete-data" type="button" class="danger">Delete</button>
+        </div>
+        <p id="data-status" class="hint" aria-live="polite"></p>
+      </section>
+    </aside>
+  </div>
+
+  <dialog id="approval-modal">
+    <h3>Approval required</h3>
+    <p>The workflow is paused before a regulated or customer-impacting action.</p>
+    <ul id="approval-list"></ul>
+    <label>
+      <span>Decision note</span>
+      <input id="approval-reason" type="text" placeholder="e.g. checked invoice evidence" />
+    </label>
+    <div class="dialog-actions">
+      <button id="reject" type="button" class="danger">Reject</button>
+      <button id="approve" type="button" class="primary">Approve</button>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
