@@ -4,7 +4,6 @@ using System.Text.Json.Serialization;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -43,8 +42,7 @@ public sealed class Scenario03_ToolsAndStructuredOutputs : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // --- Part 1: Plain function tools ---
         Ui.Section("Part 1: Function tools");
@@ -123,6 +121,9 @@ public sealed class Scenario03_ToolsAndStructuredOutputs : IScenario
         Console.WriteLine("  • RunAsync<T>: when the next step in your pipeline is deserialize.");
         Console.WriteLine("  • MCP: same pattern as function tools, but tools are discovered");
         Console.WriteLine("    from an MCP server at startup. See ProductionAssistant for an example.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 13 (approval-gated tools for side-effects),");
+        Console.WriteLine("                SC 06 (function-invocation middleware — per-tool policy).");
     }
 
     // ---- Tool implementations ----

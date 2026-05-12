@@ -47,7 +47,8 @@ public static class OneOSEndpoints
         grp.MapGet("/conversations", (HttpContext ctx, IConversationStore store, ITenantContextResolver tenancy) =>
         {
             var userId = ResolveUser(ctx, tenancy);
-            return Results.Ok(store.ListForUser(userId).Select(c => new
+            var tenantId = ResolveTenant(ctx, tenancy);
+            return Results.Ok(store.ListForUser(tenantId, userId).Select(c => new
             {
                 id = c.Id,
                 title = c.Title,
@@ -75,7 +76,10 @@ public static class OneOSEndpoints
         grp.MapGet("/conversations/{id}", (HttpContext ctx, string id, IConversationStore store, IApprovalStore approvals, ITenantContextResolver tenancy) =>
         {
             var userId = ResolveUser(ctx, tenancy);
-            if (!store.TryGet(id, out var conv) || conv!.UserId != userId)
+            var tenantId = ResolveTenant(ctx, tenancy);
+            if (!store.TryGet(id, out var conv) ||
+                conv!.UserId != userId ||
+                conv.TenantId != tenantId)
                 return Results.NotFound();
 
             return Results.Ok(new
@@ -90,11 +94,15 @@ public static class OneOSEndpoints
             });
         });
 
-        grp.MapDelete("/conversations/{id}", (HttpContext ctx, string id, IConversationStore store, ITenantContextResolver tenancy) =>
-        {
-            var userId = ResolveUser(ctx, tenancy);
-            return store.Delete(id, userId) ? Results.NoContent() : Results.NotFound();
-        });
+        grp.MapDelete("/conversations/{id}",
+            (HttpContext ctx, string id, IConversationStore store, ISessionStore sessions, ITenantContextResolver tenancy) =>
+            {
+                var userId = ResolveUser(ctx, tenancy);
+                var tenantId = ResolveTenant(ctx, tenancy);
+                if (!store.Delete(id, tenantId, userId)) return Results.NotFound();
+                sessions.EraseForConversations(tenantId, new[] { id });
+                return Results.NoContent();
+            });
 
         grp.MapPost("/conversations/{id}/messages", SendMessageAsync)
             .RequireRateLimiting("per-user");
@@ -105,7 +113,8 @@ public static class OneOSEndpoints
         grp.MapGet("/users/me/export", (HttpContext ctx, IConversationStore store, IApprovalStore approvals, ITenantContextResolver tenancy) =>
         {
             var userId = ResolveUser(ctx, tenancy);
-            var conversations = store.ListForUser(userId).Select(c => new
+            var tenantId = ResolveTenant(ctx, tenancy);
+            var conversations = store.ListForUser(tenantId, userId).Select(c => new
             {
                 c.Id,
                 c.TenantId,
@@ -119,6 +128,7 @@ public static class OneOSEndpoints
             return Results.Ok(new
             {
                 subjectId = userId,
+                tenantId,
                 generatedAt = DateTimeOffset.UtcNow,
                 conversations
             });
@@ -127,16 +137,18 @@ public static class OneOSEndpoints
         grp.MapDelete("/users/me", (HttpContext ctx, IConversationStore store, IApprovalStore approvals, ISessionStore sessions, ITenantContextResolver tenancy) =>
         {
             var userId = ResolveUser(ctx, tenancy);
-            var conversations = store.ListForUser(userId).Select(c => c.Id).ToList();
-            var sessionsErased = sessions.EraseForConversations(conversations);
+            var tenantId = ResolveTenant(ctx, tenancy);
+            var conversations = store.ListForUser(tenantId, userId).Select(c => c.Id).ToList();
+            var sessionsErased = sessions.EraseForConversations(tenantId, conversations);
             foreach (var conversationId in conversations)
-                store.Delete(conversationId, userId);
+                store.Delete(conversationId, tenantId, userId);
 
             return Results.Ok(new
             {
                 subjectId = userId,
+                tenantId,
                 conversationsDeleted = conversations.Count,
-                approvalsDeleted = approvals.EraseForUser(userId),
+                approvalsDeleted = approvals.EraseForUser(tenantId, userId),
                 sessionsDeleted = sessionsErased
             });
         });
@@ -159,7 +171,10 @@ public static class OneOSEndpoints
         CancellationToken ct)
     {
         var userId = ResolveUser(ctx, tenancy);
-        if (!store.TryGet(id, out var conv) || conv!.UserId != userId)
+        var tenantId = ResolveTenant(ctx, tenancy);
+        if (!store.TryGet(id, out var conv) ||
+            conv!.UserId != userId ||
+            conv.TenantId != tenantId)
         {
             ctx.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -171,8 +186,8 @@ public static class OneOSEndpoints
         activity?.SetTag("oneos.user_id", userId);
 
         var requestContext = ResolveContext(ctx, config, tenancy, req.Context, conv.TenantId);
-        var hadSession = sessions.HasSession(conv.Id);
-        var classifierSession = await sessions.LoadOrCreateAsync(agents.IntentClassifier, conv.Id, ct);
+        var hadSession = sessions.HasSession(conv.TenantId, conv.Id);
+        var classifierSession = await sessions.LoadOrCreateAsync(agents.IntentClassifier, conv.TenantId, conv.Id, ct);
         var plan = await orchestrator.PlanAsync(req.Message, requestContext, ct, classifierSession);
         var citations = orchestrator.SearchSupport(plan, req.Message, requestContext);
 
@@ -297,8 +312,8 @@ public static class OneOSEndpoints
                     }
                 }
             }, ct);
-            await sessions.SaveAsync(agents.IntentClassifier, conv.Id, classifierSession, ct);
-            await WriteSseAsync(ctx, "done", new { ok = true, paused = true, sessionBytes = sessions.BlobSize(conv.Id) }, ct);
+            await sessions.SaveAsync(agents.IntentClassifier, conv.TenantId, conv.Id, classifierSession, ct);
+            await WriteSseAsync(ctx, "done", new { ok = true, paused = true, sessionBytes = sessions.BlobSize(conv.TenantId, conv.Id) }, ct);
             return;
         }
 
@@ -314,9 +329,9 @@ public static class OneOSEndpoints
             estimatedCostEur = "0.00 demo"
         }, ct);
 
-        await sessions.SaveAsync(agents.IntentClassifier, conv.Id, classifierSession, ct);
+        await sessions.SaveAsync(agents.IntentClassifier, conv.TenantId, conv.Id, classifierSession, ct);
 
-        await WriteSseAsync(ctx, "done", new { ok = true, paused = false, sessionBytes = sessions.BlobSize(conv.Id) }, ct);
+        await WriteSseAsync(ctx, "done", new { ok = true, paused = false, sessionBytes = sessions.BlobSize(conv.TenantId, conv.Id) }, ct);
     }
 
     private static async Task SubmitApprovalAsync(
@@ -332,7 +347,10 @@ public static class OneOSEndpoints
         CancellationToken ct)
     {
         var userId = ResolveUser(ctx, tenancy);
-        if (!store.TryGet(id, out var conv) || conv!.UserId != userId)
+        var tenantId = ResolveTenant(ctx, tenancy);
+        if (!store.TryGet(id, out var conv) ||
+            conv!.UserId != userId ||
+            conv.TenantId != tenantId)
         {
             ctx.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -347,6 +365,7 @@ public static class OneOSEndpoints
 
         approvals.Record(id, new ApprovalDecisionRecord(
             At: DateTimeOffset.UtcNow,
+            TenantId: tenantId,
             UserId: userId,
             RunId: pending.RunId,
             ToolName: pending.ToolName,
@@ -360,7 +379,7 @@ public static class OneOSEndpoints
         // Real resume: hydrate the AgentSession we serialized when we paused.
         // The session captures the classifier's prior decisions and (when a
         // real LLM is wired) the full transcript leading up to the gate.
-        var resumedSession = await sessions.LoadOrCreateAsync(agents.IntentClassifier, conv.Id, ct);
+        var resumedSession = await sessions.LoadOrCreateAsync(agents.IntentClassifier, conv.TenantId, conv.Id, ct);
 
         await StartSseAsync(ctx, ct);
         await WriteSseAsync(ctx, "start", new
@@ -369,7 +388,7 @@ public static class OneOSEndpoints
             runId = pending.RunId + "_resume",
             traceId = Activity.Current?.TraceId.ToString() ?? pending.RunId,
             model = "architecture-simulator",
-            session = new { resumed = sessions.HasSession(conv.Id), bytes = sessions.BlobSize(conv.Id) },
+            session = new { resumed = sessions.HasSession(conv.TenantId, conv.Id), bytes = sessions.BlobSize(conv.TenantId, conv.Id) },
             ts = DateTimeOffset.UtcNow
         }, ct);
 
@@ -404,8 +423,8 @@ public static class OneOSEndpoints
 
         await StreamTextAsync(ctx, answer, ct);
         store.AppendAssistant(conv, answer);
-        await sessions.SaveAsync(agents.IntentClassifier, conv.Id, resumedSession, ct);
-        await WriteSseAsync(ctx, "done", new { ok = true, resumed = true, sessionBytes = sessions.BlobSize(conv.Id) }, ct);
+        await sessions.SaveAsync(agents.IntentClassifier, conv.TenantId, conv.Id, resumedSession, ct);
+        await WriteSseAsync(ctx, "done", new { ok = true, resumed = true, sessionBytes = sessions.BlobSize(conv.TenantId, conv.Id) }, ct);
     }
 
     private static async Task StreamStepsAsync(

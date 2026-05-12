@@ -227,6 +227,9 @@ public sealed class Scenario25_DeclarativeWorkflows : IScenario
         Console.WriteLine("  • For one-off, code-first orchestration stay with Scenario 10.");
         Console.WriteLine("    Reach for declarative when the workflow IS the spec (Scenario 20");
         Console.WriteLine("    for tool policy, Scenario 24 for agents, Scenario 09 for skills).");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 24 (declarative agents — kind: Prompt, sibling shape),");
+        Console.WriteLine("                SC 10 (code-first workflows — pick this for one-off graphs).");
         await Task.CompletedTask;
     }
 

@@ -2,7 +2,6 @@ using System.ComponentModel;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -102,8 +101,7 @@ public sealed class Scenario09_AgentSkills : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // --- Part 1: Code-defined skill (AgentInlineSkill) ---
         Ui.Section("Part 1: Code-defined skill via AgentInlineSkill");
@@ -265,8 +263,8 @@ public sealed class Scenario09_AgentSkills : IScenario
             AIContextProviders = new List<AIContextProvider> { combined },
         });
 
-        await TryRun(agent, "Help me file an expense report for last week's Berlin trip.", ct);
-        await TryRun(agent, "Review this PR for the auth-service rate-limiter change.", ct);
+        await Ui.TryRunTurnAsync(agent, "Help me file an expense report for last week's Berlin trip.", ct);
+        await Ui.TryRunTurnAsync(agent, "Review this PR for the auth-service rate-limiter change.", ct);
 
         // --- Part 6: Use-case quick reference ---
         Ui.Section("Use cases (recap)");
@@ -304,21 +302,9 @@ public sealed class Scenario09_AgentSkills : IScenario
         Console.WriteLine("    scripts with side effects.");
         Console.WriteLine("  • Treat file-based skills like firewall rules: signed source,");
         Console.WriteLine("    versioned, reviewed. They alter agent behavior at runtime.");
-    }
-
-    private static async Task TryRun(AIAgent agent, string input, CancellationToken ct)
-    {
-        Ui.User(input);
-        try
-        {
-            var r = await agent.RunAsync(input, cancellationToken: ct);
-            Ui.AgentPrefix(agent.Name ?? "agent");
-            Console.WriteLine(r.Text);
-        }
-        catch (Exception ex)
-        {
-            Ui.Error($"[error] {ex.Message}");
-        }
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 03 (tool primitives — what skills compose on top of),");
+        Console.WriteLine("                SC 13 (UseScriptApproval — gate side-effecting skill scripts).");
     }
 
     // ====================================================================

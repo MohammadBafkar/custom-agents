@@ -3,7 +3,6 @@ using System.Threading.RateLimiting;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -52,8 +51,7 @@ public sealed class Scenario18_EnterpriseAuthTenancy : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // --- Part 1: the identity primitive ---
         Ui.Section("Part 1: TenantContext from claims (mock)");
@@ -143,6 +141,10 @@ public sealed class Scenario18_EnterpriseAuthTenancy : IScenario
         Console.WriteLine("    conversation id' bug is how cross-tenant leaks happen in prod.");
         Console.WriteLine("  • Real auth (Entra ID, OIDC) belongs in the ASP.NET Core pipeline,");
         Console.WriteLine("    not in the agent code. The agent only sees TenantContext.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 05 (session keys — tenant-namespace them or leak),");
+        Console.WriteLine("                SC 20 (policy engine — same context, declarative rules),");
+        Console.WriteLine("                SC 22 (erasure — TenantId scopes the GDPR subject sweep).");
     }
 
     private static void PrintContext(string label, TenantContext c)

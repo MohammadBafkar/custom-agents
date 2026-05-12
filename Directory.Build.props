@@ -1,0 +1,33 @@
+<Project>
+
+  <!--
+    Shared MSBuild properties for every project under this repo
+    (AgentDemo, ProductionAssistant, OneOSAssistant).
+
+    Anything that has to differ per project — OutputType, project-specific
+    NoWarn deltas — stays in the individual .csproj. Anything that should be
+    identical across the three lives here.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+
+  <!--
+    Suppress experimental-API warnings that every Microsoft.Extensions.AI /
+    Microsoft.Agents.AI / OpenAI call site emits. These are repo-wide noise,
+    not project-specific. CA1416 stays here because samples target net10.0
+    cross-platform and we don't want platform-compat warnings drowning the
+    teaching scenarios.
+
+    NOT included (deliberately): SKEXP0001/0010/0050 — those are Semantic
+    Kernel codes, and no SK package is referenced anywhere in this repo.
+  -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);MEAI001;MAAI001;OPENAI001;CA1416</NoWarn>
+  </PropertyGroup>
+
+</Project>

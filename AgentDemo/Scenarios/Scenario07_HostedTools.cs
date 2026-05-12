@@ -170,5 +170,8 @@ public sealed class Scenario07_HostedTools : IScenario
         Console.WriteLine("    is still the right answer.");
         Console.WriteLine("  • Pair with Scenario 05 (server-managed sessions): the responseId");
         Console.WriteLine("    flow is the natural fit for Responses-backed agents.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 03 (local function tools — when you own the runtime),");
+        Console.WriteLine("                SC 26 (AG-UI — wire hosted-tool agents to a frontend).");
     }
 }

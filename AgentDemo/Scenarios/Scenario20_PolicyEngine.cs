@@ -2,7 +2,6 @@ using System.ComponentModel;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -77,8 +76,7 @@ public sealed class Scenario20_PolicyEngine : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // --- Part 1: define the policy table ---
         Ui.Section("Part 1: Policy table (data, not code)");
@@ -209,6 +207,10 @@ public sealed class Scenario20_PolicyEngine : IScenario
         Console.WriteLine("    EU regions').");
         Console.WriteLine("  • The audit is the bridge to Scenario 22 (GDPR rights), Scenario 23");
         Console.WriteLine("    (AI Act high-risk logging), and Scenario 21 (red-team replay).");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 13 (approval — what RequireApproval outcomes resolve to),");
+        Console.WriteLine("                SC 14 (security middleware — runtime defenses, this is the rule book),");
+        Console.WriteLine("                SC 18 (tenant context — feeds the CallingContext input).");
     }
 
     private static List<AITool> Curate(

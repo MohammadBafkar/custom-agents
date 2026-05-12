@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -30,6 +29,12 @@ namespace ProductionAssistant.Endpoints;
 //
 // AUTH: trivial — the X-User-Id header identifies the user. Replace with
 // Entra ID / OAuth in production.
+//
+// State: all four stores are injected via interfaces (IConversationStore,
+// ISessionStore, IPendingApprovalsStore, IApprovalHistoryStore). The
+// SessionStore persists AgentSession as a JSON blob — sessions are loaded
+// fresh per turn and saved after the run, so a process restart or a second
+// replica behind the LB picks up the conversation transparently.
 public static class ChatEndpoints
 {
     public static IEndpointRouteBuilder MapChatEndpoints(this IEndpointRouteBuilder app)
@@ -38,7 +43,7 @@ public static class ChatEndpoints
 
         grp.MapGet("/health", () => Results.Ok(new { status = "ok", time = DateTimeOffset.UtcNow }));
 
-        grp.MapGet("/conversations", (HttpContext ctx, ConversationStore store) =>
+        grp.MapGet("/conversations", (HttpContext ctx, IConversationStore store) =>
         {
             var userId = ResolveUser(ctx);
             return Results.Ok(store.ListForUser(userId).Select(c => new
@@ -51,21 +56,24 @@ public static class ChatEndpoints
         });
 
         grp.MapPost("/conversations",
-            async (HttpContext ctx, CreateRequest req, AIAgent agent, ConversationStore store, CancellationToken ct) =>
+            (HttpContext ctx, CreateRequest req, IConversationStore store) =>
             {
                 var userId = ResolveUser(ctx);
-                var conv = await store.CreateAsync(userId, agent, req.Title, ct);
+                var conv = store.Create(userId, req.Title);
                 return Results.Created($"/api/conversations/{conv.Id}",
                     new { id = conv.Id, title = conv.Title, createdAtUtc = conv.CreatedAtUtc });
             });
 
-        grp.MapDelete("/conversations/{id}", (HttpContext ctx, string id, ConversationStore store) =>
-        {
-            var userId = ResolveUser(ctx);
-            return store.Delete(id, userId) ? Results.NoContent() : Results.NotFound();
-        });
+        grp.MapDelete("/conversations/{id}",
+            (HttpContext ctx, string id, IConversationStore store, ISessionStore sessions) =>
+            {
+                var userId = ResolveUser(ctx);
+                if (!store.Delete(id, userId)) return Results.NotFound();
+                sessions.Erase(id);
+                return Results.NoContent();
+            });
 
-        grp.MapGet("/conversations/{id}", (HttpContext ctx, string id, ConversationStore store) =>
+        grp.MapGet("/conversations/{id}", (HttpContext ctx, string id, IConversationStore store) =>
         {
             var userId = ResolveUser(ctx);
             if (!store.TryGet(id, out var c) || c!.UserId != userId)
@@ -86,7 +94,7 @@ public static class ChatEndpoints
 
         // Phase D — approval history (read-only listing of past decisions).
         grp.MapGet("/conversations/{id}/approvals/history",
-            (HttpContext ctx, string id, ConversationStore store, ApprovalHistoryStore history) =>
+            (HttpContext ctx, string id, IConversationStore store, IApprovalHistoryStore history) =>
             {
                 var userId = ResolveUser(ctx);
                 if (!store.TryGet(id, out var conv) || conv!.UserId != userId)
@@ -105,11 +113,11 @@ public static class ChatEndpoints
         // /api/users/me/export  → Art. 15/20 access + portability (JSON)
         // /api/users/me         → Art. 17 erasure (DELETE)
         //
-        // In-memory choreography: fan out to ConversationStore, PendingApprovalsStore,
-        // ApprovalHistoryStore. Production version is the GdprRightsService from
-        // Scenario 22, hitting durable stores.
+        // In-memory choreography: fan out to IConversationStore, ISessionStore,
+        // and IApprovalHistoryStore. Production version is the GdprRightsService
+        // from Scenario 22, hitting durable stores.
         grp.MapGet("/users/me/export",
-            (HttpContext ctx, ConversationStore store, ApprovalHistoryStore history) =>
+            (HttpContext ctx, IConversationStore store, IApprovalHistoryStore history) =>
             {
                 var userId = ResolveUser(ctx);
                 var conversations = store.ListForUser(userId).Select(c => new
@@ -133,11 +141,15 @@ public static class ChatEndpoints
             });
 
         grp.MapDelete("/users/me",
-            (HttpContext ctx, ConversationStore store, ApprovalHistoryStore history) =>
+            (HttpContext ctx, IConversationStore store, ISessionStore sessions, IApprovalHistoryStore history) =>
             {
                 var userId = ResolveUser(ctx);
                 var convs = store.ListForUser(userId).Select(c => c.Id).ToList();
-                foreach (var cid in convs) store.Delete(cid, userId);
+                foreach (var cid in convs)
+                {
+                    store.Delete(cid, userId);
+                    sessions.Erase(cid);
+                }
                 var approvalsRemoved = history.EraseForUser(userId);
                 return Results.Ok(new
                 {
@@ -155,8 +167,9 @@ public static class ChatEndpoints
         string id,
         [FromBody] SendMessageRequest req,
         AIAgent agent,
-        ConversationStore store,
-        PendingApprovalsStore pending,
+        IConversationStore store,
+        ISessionStore sessions,
+        IPendingApprovalsStore pending,
         IConfiguration config,
         ILogger<Program> log,
         CancellationToken ct)
@@ -169,7 +182,7 @@ public static class ChatEndpoints
         }
 
         store.AppendUser(conv, req.Message);
-        await StreamAgentResponseAsync(ctx, agent, conv, store, pending, req.Message, config, log, ct);
+        await StreamAgentResponseAsync(ctx, agent, conv, store, sessions, pending, req.Message, config, log, ct);
     }
 
     private static async Task SubmitApprovalAsync(
@@ -177,9 +190,10 @@ public static class ChatEndpoints
         string id,
         [FromBody] ApprovalDecision req,
         AIAgent agent,
-        ConversationStore store,
-        PendingApprovalsStore pending,
-        ApprovalHistoryStore history,
+        IConversationStore store,
+        ISessionStore sessions,
+        IPendingApprovalsStore pending,
+        IApprovalHistoryStore history,
         IConfiguration config,
         ILogger<Program> log,
         CancellationToken ct)
@@ -206,7 +220,7 @@ public static class ChatEndpoints
         var toolNames = p.Requests
             .Select(r => (r.ToolCall as FunctionCallContent)?.Name ?? "(unknown)")
             .ToList();
-        history.Record(new ApprovalHistoryStore.ApprovalHistoryEntry(
+        history.Record(new ApprovalHistoryEntry(
             At: DateTimeOffset.UtcNow,
             ConversationId: id,
             Tools: toolNames,
@@ -220,38 +234,41 @@ public static class ChatEndpoints
             .ToList();
         var followUp = new ChatMessage(ChatRole.User, contents);
 
-        await StreamAgentResponseAsync(ctx, agent, conv, store, pending, followUp, config, log, ct);
+        await StreamAgentResponseAsync(ctx, agent, conv, store, sessions, pending, followUp, config, log, ct);
     }
 
     // --------------------------------------------------------------------
     // Shared streaming logic.
     //
-    // The agent is run streaming; we relay text deltas as SSE "delta" events.
-    // After the run completes we inspect the response for approval requests
-    // and either:
-    //   • emit a "done" event if all is well, or
-    //   • emit an "approval" event carrying the pending tool calls, store
-    //     the pending request, and stop. The client renders the modal and
-    //     POSTs to /approvals which resumes the run.
+    // The session lives in ISessionStore as a JSON blob. We hydrate it
+    // before each run, hand it to the agent, then persist whatever state
+    // the agent left in it. That's what makes the conversation portable.
+    //
+    // After the run we inspect the response for approval requests and
+    // either emit a "done" event or an "approval" event carrying the
+    // pending tool calls. The client renders the modal and POSTs to
+    // /approvals which resumes the run.
     // --------------------------------------------------------------------
     private static Task StreamAgentResponseAsync(
         HttpContext ctx,
         AIAgent agent,
-        ConversationStore.ConversationEntry conv,
-        ConversationStore store,
-        PendingApprovalsStore pending,
+        ConversationEntry conv,
+        IConversationStore store,
+        ISessionStore sessions,
+        IPendingApprovalsStore pending,
         string message,
         IConfiguration config,
         ILogger<Program> log,
         CancellationToken ct) =>
-        StreamAgentResponseAsync(ctx, agent, conv, store, pending, (object)message, config, log, ct);
+        StreamAgentResponseAsync(ctx, agent, conv, store, sessions, pending, (object)message, config, log, ct);
 
     private static async Task StreamAgentResponseAsync(
         HttpContext ctx,
         AIAgent agent,
-        ConversationStore.ConversationEntry conv,
-        ConversationStore store,
-        PendingApprovalsStore pending,
+        ConversationEntry conv,
+        IConversationStore store,
+        ISessionStore sessions,
+        IPendingApprovalsStore pending,
         object messageObj,
         IConfiguration config,
         ILogger<Program> log,
@@ -275,30 +292,49 @@ public static class ChatEndpoints
             ts = DateTimeOffset.UtcNow,
         }, ct);
 
+        // Hydrate the session from its blob (or create a fresh one if this
+        // is the first turn). Saving back after the run is the only point
+        // where the blob is mutated — keeps the persistence path linear.
+        var session = await sessions.LoadOrCreateAsync(agent, conv.Id, ct);
+
         var assistantText = new System.Text.StringBuilder();
         var approvalRequests = new List<ToolApprovalRequestContent>();
-        // Track which tool calls we've already announced so a repeated
-        // FunctionCallContent (some providers re-emit) doesn't double-fire.
+
+        // Dedup state for re-emitted SSE events. Some providers fire the
+        // same FunctionCallContent / FunctionResultContent more than once
+        // during a streaming run; UsageContent is typically emitted once at
+        // the end but a few providers also re-fire it. Without dedup the
+        // inspector renders ghost phases AND any usage→billing pipeline
+        // wired downstream double-counts tokens.
         var seenCallIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenResultCallIds = new HashSet<string>(StringComparer.Ordinal);
+        string? lastUsageKey = null;
 
-        // Per-request privacy counters. The SecurityChatClient reads this via
-        // AsyncLocal during the pipeline and increments on each redaction,
-        // so we can surface a privacy indicator after the stream completes.
-        var privacy = new SecurityChatClient.PrivacyCounters();
-        SecurityChatClient.Current = privacy;
+        // Per-request scope. PrivacyCounters flows to SecurityChatClient via
+        // ChatOptions.AdditionalProperties (no AsyncLocal). Citations still
+        // flow via AsyncLocal because AIContextProvider's InvokingContext
+        // has no per-run property bag in the current MAF surface — the
+        // scope's IDisposable cleans up the AsyncLocal mechanically on exit.
+        using var scope = new AgentRequestScope();
+        var privacy = scope.Privacy;
+        var citations = scope.Citations;
 
-        // Per-request citation sink. RunbookRagProvider appends one entry per
-        // runbook it returned for this turn. Emit as a `citations` SSE event
-        // so the inspector can render a citations panel.
-        var citations = new List<RunbookRagProvider.Citation>();
-        RunbookRagProvider.Current = citations;
+        // Build a per-call ChatOptions carrying the privacy counters. This
+        // merges with the agent's default ChatOptions inside the pipeline.
+        var runOptions = new ChatClientAgentRunOptions(new ChatOptions
+        {
+            AdditionalProperties = new AdditionalPropertiesDictionary
+            {
+                [SecurityChatClient.PrivacyCountersKey] = privacy,
+            },
+        });
 
         try
         {
             IAsyncEnumerable<AgentResponseUpdate> stream = messageObj switch
             {
-                string s => agent.RunStreamingAsync(s, conv.Session, cancellationToken: ct),
-                ChatMessage m => agent.RunStreamingAsync(m, conv.Session, cancellationToken: ct),
+                string s => agent.RunStreamingAsync(s, session, runOptions, ct),
+                ChatMessage m => agent.RunStreamingAsync(m, session, runOptions, ct),
                 _ => throw new ArgumentException("messageObj must be string or ChatMessage")
             };
 
@@ -325,7 +361,7 @@ public static class ChatEndpoints
                                 }, ct);
                                 break;
 
-                            case FunctionResultContent frc:
+                            case FunctionResultContent frc when seenResultCallIds.Add(frc.CallId):
                                 await WriteSseAsync(ctx, "tool-result", new
                                 {
                                     callId = frc.CallId,
@@ -336,12 +372,21 @@ public static class ChatEndpoints
                                 break;
 
                             case UsageContent uc:
-                                await WriteSseAsync(ctx, "usage", new
+                                // OpenAI streams usage once at the end; some
+                                // providers re-fire identical totals. Key on
+                                // the tuple — if a provider ever emits genuine
+                                // deltas the key changes and we'll forward.
+                                var usageKey = $"{uc.Details.InputTokenCount}:{uc.Details.OutputTokenCount}:{uc.Details.TotalTokenCount}";
+                                if (usageKey != lastUsageKey)
                                 {
-                                    inputTokens = uc.Details.InputTokenCount,
-                                    outputTokens = uc.Details.OutputTokenCount,
-                                    totalTokens = uc.Details.TotalTokenCount,
-                                }, ct);
+                                    lastUsageKey = usageKey;
+                                    await WriteSseAsync(ctx, "usage", new
+                                    {
+                                        inputTokens = uc.Details.InputTokenCount,
+                                        outputTokens = uc.Details.OutputTokenCount,
+                                        totalTokens = uc.Details.TotalTokenCount,
+                                    }, ct);
+                                }
                                 break;
                         }
                     }
@@ -363,8 +408,15 @@ public static class ChatEndpoints
         }
         finally
         {
-            SecurityChatClient.Current = null;
-            RunbookRagProvider.Current = null;
+            // Persist whatever the agent mutated on the session, even if the
+            // run threw — partial state is still better than losing the turn.
+            // The AgentRequestScope's `using` clears the AsyncLocal slots
+            // automatically; we just need to flush the session here.
+            try { await sessions.SaveAsync(agent, conv.Id, session, ct); }
+            catch (Exception saveEx)
+            {
+                log.LogWarning(saveEx, "Failed to save session blob for {ConvId}", conv.Id);
+            }
         }
 
         if (privacy.Inbound > 0 || privacy.Outbound > 0 || privacy.InjectionsBlocked > 0)

@@ -1,22 +1,27 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
-    <NoWarn>$(NoWarn);MEAI001</NoWarn>
-  </PropertyGroup>
+  <!--
+    Shared TFM, Nullable, ImplicitUsings, LangVersion, and NoWarn
+    (MEAI001 / MAAI001 / OPENAI001 / CA1416) live in
+    ../Directory.Build.props. Package versions are pinned in
+    ../Directory.Packages.props (CPM).
+  -->
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Agents.AI" Version="1.*" />
-    <PackageReference Include="Microsoft.Agents.AI.Workflows" Version="1.*" />
-    <PackageReference Include="Microsoft.Extensions.AI" Version="10.*-*" />
-    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.*-*" />
-    <PackageReference Include="OpenTelemetry" Version="1.*" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.*" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.*" />
-    <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.*" />
+    <PackageReference Include="Microsoft.Agents.AI" />
+    <PackageReference Include="Microsoft.Agents.AI.Workflows" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" />
+
+    <!-- Optional JwtBearer auth. Activates when `Assistant:Auth:JwtBearer:Authority`
+         is configured; otherwise the chat endpoints rely on the X-User-* dev
+         headers (as documented in Program.cs). -->
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
   </ItemGroup>
 
 </Project>

@@ -1,7 +1,6 @@
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 
 namespace AgentDemo.Scenarios;
 
@@ -75,8 +74,7 @@ public sealed class Scenario24_DeclarativeAgents : IScenario
         Ui.Header(Number, Title);
 
         // Build a plain IChatClient — same shape as Scenario 00 Part 3.
-        var openAi = config.CreateOpenAIClient();
-        IChatClient chatClient = openAi.GetChatClient(config.Model).AsIChatClient();
+        IChatClient chatClient = config.CreateChatClient().AsIChatClient();
 
         // --- Part 1: simplest possible declarative agent ---
         Ui.Section("Part 1: Minimal YAML — name + description + instructions");
@@ -190,5 +188,8 @@ public sealed class Scenario24_DeclarativeAgents : IScenario
         Console.WriteLine("    gives you fully data-driven agents.");
         Console.WriteLine("  • Compose with Scenario 20: declarative agents don't bypass your policy");
         Console.WriteLine("    engine — they still hand tools to whatever curation pipeline you wired.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 25 (declarative workflows — kind: Workflow, same idea),");
+        Console.WriteLine("                SC 06 (middleware — still wraps a declarative agent the same way).");
     }
 }

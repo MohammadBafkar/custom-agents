@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -41,8 +40,7 @@ public sealed class Scenario11_DynamicAgentTeams : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         AIAgent planner = chatClient.AsAIAgent(
             name: "Orchestrator",
@@ -76,6 +74,9 @@ public sealed class Scenario11_DynamicAgentTeams : IScenario
         Console.WriteLine("  • Let the orchestrator choose team size when scope is unknown, but cap it in code.");
         Console.WriteLine("  • Use parallel fan-out for independent perspectives; sequential hand-off for staged refinement.");
         Console.WriteLine("  • Keep the final synthesis separate from worker output so disagreement is visible.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 10 (graph workflows — explicit topology when you know it),");
+        Console.WriteLine("                SC 12 (A2A handoff — same routing idea across a service boundary).");
     }
 
     private static async Task RunDynamicTeamAsync(

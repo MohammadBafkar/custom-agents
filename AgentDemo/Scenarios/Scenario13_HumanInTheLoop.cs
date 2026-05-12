@@ -3,7 +3,6 @@ using System.Text.Json;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using OpenAI.Chat;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
@@ -44,8 +43,7 @@ public sealed class Scenario13_HumanInTheLoop : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // Build the toolset.
         //   • GetWeather: cheap, safe → executes automatically.
@@ -65,7 +63,7 @@ public sealed class Scenario13_HumanInTheLoop : IScenario
 
         // Step 1: a normal turn — model uses the safe tool.
         Ui.Section("Step 1: a non-sensitive call (no approval needed)");
-        await Turn(agent, session, "What's the weather in Munich? Use the tool.", ct);
+        await Ui.RunTurnAsync(agent, "What's the weather in Munich? Use the tool.", ct, session);
 
         // Step 2: a sensitive turn — model will ask to deploy.
         Ui.Section("Step 2: a sensitive call (approval required)");
@@ -121,14 +119,10 @@ public sealed class Scenario13_HumanInTheLoop : IScenario
         Console.WriteLine("  • The agent yields decision points; your app owns the approval UI.");
         Console.WriteLine("  • For long-lived approvals, persist the session (Cosmos chat-history provider or your own).");
         Console.WriteLine("  • In workflows, the equivalent is RequestInfoEvent + ToolApprovalRequestContent.");
-    }
-
-    private static async Task Turn(AIAgent agent, AgentSession session, string text, CancellationToken ct)
-    {
-        Ui.User(text);
-        var resp = await agent.RunAsync(text, session, cancellationToken: ct);
-        Ui.AgentPrefix(agent.Name ?? "agent");
-        Console.WriteLine(resp.Text);
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 08 (MCP tool approval), SC 09 (skill script approval),");
+        Console.WriteLine("                SC 14 (security defense-in-depth), SC 18 (tenant-scoped tools),");
+        Console.WriteLine("                SC 20 (policy engine), SC 21 (red-team safety).");
     }
 
     // --- Tools ---

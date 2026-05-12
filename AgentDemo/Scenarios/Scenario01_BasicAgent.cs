@@ -1,6 +1,5 @@
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -36,8 +35,7 @@ public sealed class Scenario01_BasicAgent : IScenario
         // 1) Build the OpenAI ChatClient and turn it into an AIAgent.
         //    The AsAIAgent extension lives in OpenAI.Chat (provided by
         //    Microsoft.Agents.AI.OpenAI), hence the using above.
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         AIAgent agent = chatClient.AsAIAgent(
             name: "Concierge",
@@ -82,21 +80,16 @@ public sealed class Scenario01_BasicAgent : IScenario
 
         AgentSession session = await agent.CreateSessionAsync(ct);
 
-        await Turn(agent, session, "My name is Mohammad and I'm working on a DevOps assistant.", ct);
-        await Turn(agent, session, "What did I just tell you my name was?", ct);
-        await Turn(agent, session, "Suggest a single next step for the project I mentioned.", ct);
+        await Ui.RunTurnAsync(agent, "My name is Mohammad and I'm working on a DevOps assistant.", ct, session);
+        await Ui.RunTurnAsync(agent, "What did I just tell you my name was?", ct, session);
+        await Ui.RunTurnAsync(agent, "Suggest a single next step for the project I mentioned.", ct, session);
 
         Ui.Section("Takeaways");
         Console.WriteLine("  • AIAgent is the abstraction — keep it provider-agnostic.");
         Console.WriteLine("  • Use streaming for UIs; one-shot for backend pipelines.");
         Console.WriteLine("  • Pass an AgentSession to retain history; create one per conversation.");
-    }
-
-    private static async Task Turn(AIAgent agent, AgentSession session, string userText, CancellationToken ct)
-    {
-        Ui.User(userText);
-        var resp = await agent.RunAsync(userText, session, cancellationToken: ct);
-        Ui.AgentPrefix("Concierge");
-        Console.WriteLine(resp.Text);
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 03 (function tools — give the agent verbs),");
+        Console.WriteLine("                SC 05 (session persistence — save the conversation).");
     }
 }

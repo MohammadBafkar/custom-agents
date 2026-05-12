@@ -2,54 +2,67 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
-    <NoWarn>$(NoWarn);CA1416;SKEXP0001;SKEXP0010;SKEXP0050;MEAI001;MEVAL001;MAAI001;OPENAI001</NoWarn>
+    <!--
+      Project-specific NoWarn: MEVAL001 is the Microsoft.Extensions.AI.Evaluation
+      preview-API warning. Only AgentDemo references the Evaluation packages
+      (Scenario 06), so we keep the suppression scoped to this project.
+      The shared MEAI001 / MAAI001 / OPENAI001 / CA1416 codes live in
+      ../Directory.Build.props.
+    -->
+    <NoWarn>$(NoWarn);MEVAL001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Microsoft Agent Framework core + providers (stable) -->
-    <PackageReference Include="Microsoft.Agents.AI" Version="1.*" />
-    <PackageReference Include="Microsoft.Agents.AI.A2A" Version="1.5.0-preview.260507.1" />
-    <PackageReference Include="Microsoft.Agents.AI.AGUI" Version="1.5.0-preview.260507.1" />
-    <PackageReference Include="Microsoft.Agents.AI.Declarative" Version="1.5.0-rc1" />
-    <PackageReference Include="Microsoft.Agents.AI.OpenAI" Version="1.*" />
-    <PackageReference Include="Microsoft.Agents.AI.Workflows" Version="1.*" />
-    <PackageReference Include="Microsoft.Agents.AI.Workflows.Declarative" Version="1.5.0-rc1" />
+    <!-- Microsoft Agent Framework core + providers (stable + previews pinned in Directory.Packages.props) -->
+    <PackageReference Include="Microsoft.Agents.AI" />
+    <PackageReference Include="Microsoft.Agents.AI.A2A" />
+    <PackageReference Include="Microsoft.Agents.AI.AGUI" />
+    <PackageReference Include="Microsoft.Agents.AI.Declarative" />
+    <PackageReference Include="Microsoft.Agents.AI.OpenAI" />
+    <PackageReference Include="Microsoft.Agents.AI.Workflows" />
+    <PackageReference Include="Microsoft.Agents.AI.Workflows.Declarative" />
 
     <!-- Microsoft.Extensions.AI primitives (function tools, ChatOptions, etc.) -->
-    <PackageReference Include="Microsoft.Extensions.AI" Version="10.*-*" />
-    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" Version="10.*-*" />
+    <PackageReference Include="Microsoft.Extensions.AI" />
+    <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
 
-    <!-- Evaluation (Scenario 06) — still preview as of mid-2026 -->
-    <PackageReference Include="Microsoft.Extensions.AI.Evaluation" Version="10.*-*" />
-    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="10.*-*" />
-    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.NLP" Version="10.*-*" />
-    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Reporting" Version="10.*-*" />
-    <PackageReference Include="Microsoft.ML.Tokenizers.Data.O200kBase" Version="2.0.0" />
+    <!-- Evaluation (Scenario 06) -->
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Quality" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.NLP" />
+    <PackageReference Include="Microsoft.Extensions.AI.Evaluation.Reporting" />
+    <PackageReference Include="Microsoft.ML.Tokenizers.Data.O200kBase" />
 
     <!-- OpenTelemetry (Scenario 07) -->
-    <PackageReference Include="OpenTelemetry" Version="1.*" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.*" />
-    <PackageReference Include="OpenTelemetry.Exporter.Console" Version="1.*" />
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.*" />
+    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Exporter.Console" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
 
     <!-- MCP C# SDK (Scenario 02 + ProductionAssistant) — still preview -->
-    <PackageReference Include="ModelContextProtocol" Version="0.*-*" />
+    <PackageReference Include="ModelContextProtocol" />
 
     <!-- OpenAI .NET SDK (direct provider per project choice) -->
-    <PackageReference Include="OpenAI" Version="2.*" />
+    <PackageReference Include="OpenAI" />
+
+    <!--
+      Direct reference to force the safe build (otherwise it's pulled
+      transitively at 9.0.4 which has GHSA-73j8-2gch-69rq).
+    -->
+    <PackageReference Include="Microsoft.Bcl.Memory" />
 
     <!-- Logging + DI for production patterns -->
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.*" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.*" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.*" />
-    <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.*" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
   </ItemGroup>
 
   <ItemGroup>
+    <!--
+      Microsoft.NET.Sdk (console) does not include appsettings.json by default.
+      The two Sdk.Web projects rely on the SDK default and don't need this entry.
+    -->
     <None Update="appsettings.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

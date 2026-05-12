@@ -221,5 +221,8 @@ public sealed class Scenario26_AGUI : IScenario
         Console.WriteLine("    components (chat, approvals, generative UI, shared state).");
         Console.WriteLine("  • Don't reach for AG-UI in-process — use direct agent calls.");
         Console.WriteLine("  • Don't reach for AG-UI for agent-to-agent — use A2A (Scenario 12).");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 12 (A2A — agent↔agent sibling of AG-UI's agent↔UI),");
+        Console.WriteLine("                SC 07 (hosted tools — Responses + AG-UI is a natural pair).");
     }
 }

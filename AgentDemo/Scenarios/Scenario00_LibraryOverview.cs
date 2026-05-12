@@ -4,7 +4,6 @@ using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using Microsoft.ML.Tokenizers;
-using OpenAI;
 using OpenAI.Chat;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
@@ -128,8 +127,7 @@ public sealed class Scenario00_LibraryOverview : IScenario
         Ui.Section("Part 2: Raw vendor SDK (the OpenAI .NET SDK)");
         Ui.Note("Provider-specific types. No portability, no middleware, no tools.");
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient rawClient = openAi.GetChatClient(config.Model);
+        var rawClient = config.CreateChatClient();
 
         var rawCompletion = await rawClient.CompleteChatAsync(
             new OpenAI.Chat.ChatMessage[]
@@ -238,7 +236,23 @@ public sealed class Scenario00_LibraryOverview : IScenario
         Ui.Section("Part 6: Token counting with Microsoft.ML.Tokenizers");
         Ui.Note("Used by Scenario 17 (cost) when the provider doesn't return UsageContent in the stream.");
 
-        Tokenizer tokenizer = TiktokenTokenizer.CreateForModel(config.Model);
+        // TiktokenTokenizer.CreateForModel only knows OpenAI model names
+        // (gpt-4o, gpt-4o-mini, o200k/cl100k families). Local-provider models
+        // — llama, qwen, gemma, phi — aren't in that table. When that happens,
+        // fall back to the o200k_base encoding so we can still demonstrate
+        // the API. Production cost estimation should use a model-correct
+        // tokenizer (e.g. Microsoft.ML.Tokenizers' SentencePiece or BPE
+        // tokenizers wired against the model's own vocab file).
+        Tokenizer tokenizer;
+        try
+        {
+            tokenizer = TiktokenTokenizer.CreateForModel(config.Model);
+        }
+        catch (NotSupportedException)
+        {
+            Ui.Note($"Tokenizer for '{config.Model}' isn't shipped with Microsoft.ML.Tokenizers; falling back to o200k_base.");
+            tokenizer = TiktokenTokenizer.CreateForModel("gpt-4o-mini");
+        }
         var sample = "Microsoft Agent Framework on .NET makes provider switching a one-line change.";
         var tokens = tokenizer.EncodeToTokens(sample, out var _);
         Console.WriteLine($"  text:   \"{sample}\"");
@@ -262,6 +276,10 @@ public sealed class Scenario00_LibraryOverview : IScenario
         Console.WriteLine("    (budgets, truncation). Don't pretend they're optional.");
         Console.WriteLine("  • Adapters are how the ecosystem stays plural. Same code over OpenAI,");
         Console.WriteLine("    Anthropic, Azure, Foundry, Bedrock, Ollama — see Scenario 02.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 01 (basic agent — your first AIAgent),");
+        Console.WriteLine("                SC 06 (middleware — the AsBuilder/Use shape in practice),");
+        Console.WriteLine("                SC 09 (skills — portable capability packages).");
     }
 
     // -----------------------------------------------------------------

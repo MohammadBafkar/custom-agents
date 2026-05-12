@@ -1,7 +1,6 @@
 using System.Text.Json;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -70,8 +69,7 @@ public sealed class Scenario05_SessionPersistence : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        var chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         AIAgent agent = chatClient.AsAIAgent(
             name: "Continuity",
@@ -83,16 +81,16 @@ public sealed class Scenario05_SessionPersistence : IScenario
         Ui.Section("Part 1: Build context across multiple turns");
         AgentSession session = await agent.CreateSessionAsync(ct);
 
-        await Turn(agent, session, "My name is Mohammad and I work on the platform team.", ct);
-        await Turn(agent, session, "Our deployment freeze is from Friday 16:00 to Monday 08:00 local.", ct);
-        await Turn(agent, session, "Ticket TCK-2031 is auth-service intermittent 5xx.", ct);
+        await Ui.RunTurnAsync(agent, "My name is Mohammad and I work on the platform team.", ct, session);
+        await Ui.RunTurnAsync(agent, "Our deployment freeze is from Friday 16:00 to Monday 08:00 local.", ct, session);
+        await Ui.RunTurnAsync(agent, "Ticket TCK-2031 is auth-service intermittent 5xx.", ct, session);
 
         // --- Part 2: session continuity (the runnable demonstration) ---
         Ui.Section("Part 2: Session continuity — the same session across many turns");
         Ui.Note("Pass the same AgentSession to every RunAsync and the model has the prior turns.");
 
-        await Turn(agent, session, "What's our deployment freeze window?", ct);
-        await Turn(agent, session, "What ticket did I mention earlier?", ct);
+        await Ui.RunTurnAsync(agent, "What's our deployment freeze window?", ct, session);
+        await Ui.RunTurnAsync(agent, "What ticket did I mention earlier?", ct, session);
 
         // --- Part 3: the persistence API (illustrative — preview surface) ---
         Ui.Section("Part 3: The persistence API");
@@ -144,13 +142,8 @@ public sealed class Scenario05_SessionPersistence : IScenario
         Console.WriteLine("    old turns instead of truncating, so facts survive.");
         Console.WriteLine("  • Combine with Scenario 22 (GDPR rights): erasure must delete BOTH");
         Console.WriteLine("    the stored blob AND any compaction summary derived from it.");
-    }
-
-    private static async Task Turn(AIAgent agent, AgentSession session, string text, CancellationToken ct)
-    {
-        Ui.User(text);
-        var resp = await agent.RunAsync(text, session, cancellationToken: ct);
-        Ui.AgentPrefix(agent.Name ?? "agent");
-        Console.WriteLine(resp.Text);
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 18 (tenant-namespaced session keys — no cross-tenant leak),");
+        Console.WriteLine("                SC 22 (GDPR Art. 17 — erasure across every store).");
     }
 }

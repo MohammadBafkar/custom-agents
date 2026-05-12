@@ -1,3 +1,5 @@
+using Microsoft.Agents.AI;
+
 namespace AgentDemo.Support;
 
 public static class Ui
@@ -47,5 +49,48 @@ public static class Ui
         Console.ForegroundColor = ConsoleColor.Red;
         Console.WriteLine(text);
         Console.ResetColor();
+    }
+
+    // One turn against the agent: print the user line, run, print the reply.
+    // Pass a session to continue an existing conversation; omit it for a
+    // stateless one-shot. Used by every scenario that does Q→A dialog.
+    public static async Task RunTurnAsync(
+        AIAgent agent,
+        string text,
+        CancellationToken ct,
+        AgentSession? session = null)
+    {
+        User(text);
+        var resp = session is null
+            ? await agent.RunAsync(text, cancellationToken: ct)
+            : await agent.RunAsync(text, session, cancellationToken: ct);
+        AgentPrefix(agent.Name ?? "agent");
+        Console.WriteLine(resp.Text);
+    }
+
+    // Same shape but catches and prints exceptions instead of propagating —
+    // useful for scenarios that deliberately trigger guardrail/policy errors
+    // (PII redaction, prompt-injection block, approval-required tools) and
+    // want the demo to keep running after each attempt.
+    public static async Task TryRunTurnAsync(
+        AIAgent agent,
+        string text,
+        CancellationToken ct,
+        AgentSession? session = null,
+        string errorTag = "error")
+    {
+        User(text);
+        try
+        {
+            var resp = session is null
+                ? await agent.RunAsync(text, cancellationToken: ct)
+                : await agent.RunAsync(text, session, cancellationToken: ct);
+            AgentPrefix(agent.Name ?? "agent");
+            Console.WriteLine(resp.Text);
+        }
+        catch (Exception ex)
+        {
+            Error($"[{errorTag}] {ex.Message}");
+        }
     }
 }

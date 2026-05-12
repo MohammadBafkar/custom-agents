@@ -4,7 +4,6 @@ using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
-using OpenAI;
 using OpenAI.Chat;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
@@ -59,8 +58,7 @@ public sealed class Scenario08_MCPTools : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // --- Part 1: discover tools ---
         Ui.Section("Part 1: Discover tools from an MCP catalog");
@@ -141,7 +139,7 @@ public sealed class Scenario08_MCPTools : IScenario
 
         // Read-only turn — should auto-execute, no approval needed.
         Ui.Section("4a) A read-only request");
-        await Turn(agent, session, "Look up ticket TCK-2031 and summarize its status.", ct);
+        await Ui.RunTurnAsync(agent, "Look up ticket TCK-2031 and summarize its status.", ct, session);
 
         // Mutating turn — should surface a ToolApprovalRequestContent.
         Ui.Section("4b) A mutating request (approval required)");
@@ -192,14 +190,9 @@ public sealed class Scenario08_MCPTools : IScenario
         Console.WriteLine("    Scenario 13, applied to tools you didn't write.");
         Console.WriteLine("  • Real MCP server: set MCP_SERVER_COMMAND + MCP_SERVER_ARGS env vars.");
         Console.WriteLine("    The curation pipeline downstream does not change.");
-    }
-
-    private static async Task Turn(AIAgent agent, AgentSession session, string text, CancellationToken ct)
-    {
-        Ui.User(text);
-        var resp = await agent.RunAsync(text, session, cancellationToken: ct);
-        Ui.AgentPrefix(agent.Name ?? "agent");
-        Console.WriteLine(resp.Text);
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 13 (ApprovalRequiredAIFunction — the safety net),");
+        Console.WriteLine("                SC 20 (policy engine — declarative per-tool curation).");
     }
 
     // ----- Catalog selection -----

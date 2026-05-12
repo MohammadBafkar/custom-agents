@@ -5,7 +5,6 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.AI.Evaluation;
 using Microsoft.Extensions.AI.Evaluation.NLP;
 using Microsoft.Extensions.AI.Evaluation.Quality;
-using OpenAI;
 using OpenAI.Chat;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
@@ -46,8 +45,7 @@ public sealed class Scenario15_Evaluation : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
         IChatClient meaiChatClient = chatClient.AsIChatClient();
 
         // The agent under test.
@@ -132,6 +130,9 @@ public sealed class Scenario15_Evaluation : IScenario
         Console.WriteLine("    they're Foundry-backed so they need an Azure AI Foundry endpoint.");
         Console.WriteLine("  • Add Microsoft.Extensions.AI.Evaluation.Reporting to persist results");
         Console.WriteLine("    and produce HTML diffs across runs.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 06 (middleware — where audit hooks intercept turns),");
+        Console.WriteLine("                SC 21 (red-team safety eval — the pass/fail regression report).");
     }
 
     private static void PrintScore(string prompt, EvaluationResult r)

@@ -1,6 +1,7 @@
 using System.ClientModel;
 using Microsoft.Extensions.Configuration;
 using OpenAI;
+using OpenAI.Chat;
 
 namespace AgentDemo.Support;
 
@@ -77,6 +78,11 @@ public sealed class AppConfig
             new ApiKeyCredential(placeholder),
             new OpenAIClientOptions { Endpoint = EndpointOverride });
     }
+
+    // Shortcut: most scenarios immediately call .GetChatClient(config.Model) on
+    // the OpenAIClient. Bundle the two steps so individual demos can start
+    // with `config.CreateChatClient()` and skip the OpenAI-SDK plumbing.
+    public ChatClient CreateChatClient() => CreateOpenAIClient().GetChatClient(Model);
 
     public static AppConfig Load()
     {

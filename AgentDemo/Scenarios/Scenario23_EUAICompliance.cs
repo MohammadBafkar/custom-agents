@@ -173,6 +173,10 @@ public sealed class Scenario23_EUAICompliance : IScenario
         Console.WriteLine("    if you use OpenAI/Anthropic. But Art. 50 + DPIA + oversight ARE.");
         Console.WriteLine("  • CRA isn't AI-specific but applies if you ship a product. Three");
         Console.WriteLine("    things to do before 2027-12-11: secure-by-design, vuln handling, SBOM.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 16 (observability — Art. 12 logs join via trace id),");
+        Console.WriteLine("                SC 22 (GDPR rights — DPIA shares the subject-id sweep),");
+        Console.WriteLine("                SC 20 (policy audit — the source of high-risk decision records).");
         await Task.CompletedTask;
     }
 

@@ -1,0 +1,84 @@
+<Project>
+
+  <!--
+    NuGet Central Package Management (CPM).
+
+    Every <PackageReference> in the three .csproj files omits Version=; the
+    version comes from the matching <PackageVersion> below. This guarantees
+    that AgentDemo, ProductionAssistant, and OneOSAssistant resolve the same
+    build of Microsoft.Agents.AI, Microsoft.Extensions.AI, OpenTelemetry,
+    OpenAI, etc., so A2A wire formats and serialization stay in lock-step.
+
+    Versions are pinned (no floating "1.*" / "10.*-*"), so the repo's
+    teaching examples reproduce a year from now exactly as they do today.
+    To bump, change one line here.
+  -->
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Block any project that tries to add a Version= override locally. -->
+    <CentralPackageVersionOverrideEnabled>false</CentralPackageVersionOverrideEnabled>
+  </PropertyGroup>
+
+  <ItemGroup Label="Microsoft Agent Framework">
+    <PackageVersion Include="Microsoft.Agents.AI" Version="1.5.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.OpenAI" Version="1.5.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="1.5.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.A2A" Version="1.5.0-preview.260507.1" />
+    <PackageVersion Include="Microsoft.Agents.AI.AGUI" Version="1.5.0-preview.260507.1" />
+    <PackageVersion Include="Microsoft.Agents.AI.Declarative" Version="1.5.0-rc1" />
+    <PackageVersion Include="Microsoft.Agents.AI.Workflows.Declarative" Version="1.5.0-rc1" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting.A2A.AspNetCore" Version="1.5.0-preview.260507.1" />
+    <PackageVersion Include="Microsoft.Agents.AI.Hosting.AGUI.AspNetCore" Version="1.5.0-preview.260507.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="Microsoft.Extensions.AI">
+    <PackageVersion Include="Microsoft.Extensions.AI" Version="10.5.2" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="10.5.2" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation" Version="10.5.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Quality" Version="10.5.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.Reporting" Version="10.5.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Evaluation.NLP" Version="10.5.0-preview.1.26213.4" />
+    <PackageVersion Include="Microsoft.ML.Tokenizers.Data.O200kBase" Version="2.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="OpenTelemetry">
+    <PackageVersion Include="OpenTelemetry" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Exporter.Console" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.15.3" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.15.2" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.15.1" />
+  </ItemGroup>
+
+  <ItemGroup Label="MCP + OpenAI">
+    <PackageVersion Include="ModelContextProtocol" Version="0.9.0-preview.2" />
+    <PackageVersion Include="OpenAI" Version="2.10.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="A2A protocol">
+    <PackageVersion Include="A2A.AspNetCore" Version="1.0.0-preview2" />
+  </ItemGroup>
+
+  <ItemGroup Label="Hosting / configuration / resilience">
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.7" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.UserSecrets" Version="10.0.7" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.7" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.5.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Authentication">
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.7" />
+  </ItemGroup>
+
+  <ItemGroup Label="Transitive pins (forced upgrade)">
+    <!--
+      Microsoft.Bcl.Memory 9.0.4 carries GHSA-73j8-2gch-69rq (high severity).
+      The transitive pull comes from one of the Microsoft.Agents.AI 1.5.0
+      packages on the net9.0 fallback path. Pin a patched version here so
+      `dotnet restore` resolves the safe build.
+    -->
+    <PackageVersion Include="Microsoft.Bcl.Memory" Version="10.0.7" />
+  </ItemGroup>
+
+</Project>

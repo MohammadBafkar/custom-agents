@@ -139,6 +139,10 @@ public sealed class Scenario22_GDPRUserRights : IScenario
         Console.WriteLine("    deletion into your RAG pipeline (referenced in Scenario 23 too).");
         Console.WriteLine("  • Document this whole flow in your DPIA — it's the answer to");
         Console.WriteLine("    'how do you honor data subject rights?'");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 19 (PII vault + audit trail to erase),");
+        Console.WriteLine("                SC 18 (tenant-namespaced session keys),");
+        Console.WriteLine("                SC 23 (Art. 50 disclosure, Art. 4 literacy).");
         await Task.CompletedTask;
     }
 

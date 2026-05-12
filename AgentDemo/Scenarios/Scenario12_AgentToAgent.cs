@@ -1,7 +1,6 @@
 using A2A;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -43,8 +42,7 @@ public sealed class Scenario12_AgentToAgent : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         PrintDecisionMap();
 
@@ -90,6 +88,9 @@ public sealed class Scenario12_AgentToAgent : IScenario
         Console.WriteLine("  • Long-lived collaboration: shared blackboard state plus clear ownership.");
         Console.WriteLine("  • Cross-service or cross-framework boundary: A2A with agent-card discovery.");
         Console.WriteLine("  • Remote agents are services: handle latency, auth, timeouts, versioning, and state loss.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 11 (in-process dynamic teams — same routing, no HTTP),");
+        Console.WriteLine("                SC 26 (AG-UI — the agent↔UI complement to A2A's agent↔agent).");
     }
 
     private static void PrintDecisionMap()

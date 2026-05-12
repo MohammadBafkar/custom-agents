@@ -39,3 +39,41 @@ public sealed class HeaderTenantContextResolver(IConfiguration config) : ITenant
             ? v[0]
             : null;
 }
+
+// Claims-reading resolver, registered when JwtBearer auth is configured
+// (Program.cs gates this on `Assistant:Auth:JwtBearer:Authority` being set).
+// Reads tenant/user/role from the validated JWT instead of trusting headers.
+//
+// Claim names are config-driven so you can map to the IdP of your choice:
+//   • Entra ID:        oid / tid / roles
+//   • Custom OIDC:     sub / a custom tenant claim / role mapping
+//
+// Override defaults via Assistant:Auth:Claims:UserId, :TenantId, :Role.
+public sealed class JwtClaimsTenantContextResolver(IConfiguration config) : ITenantContextResolver
+{
+    private readonly string _userIdClaim = config["Assistant:Auth:Claims:UserId"] ?? "oid";
+    private readonly string _tenantIdClaim = config["Assistant:Auth:Claims:TenantId"] ?? "tid";
+    private readonly string _roleClaim = config["Assistant:Auth:Claims:Role"] ?? "roles";
+    private readonly string _defaultTenant = config["Assistant:DefaultTenant"] ?? "demo-rental-de";
+
+    public TenantContext Resolve(HttpContext ctx)
+    {
+        var principal = ctx.User;
+        if (principal?.Identity?.IsAuthenticated != true)
+        {
+            // Auth middleware should have rejected this before now, but if
+            // a route is misconfigured to allow anonymous, fail closed.
+            throw new InvalidOperationException(
+                "JwtClaimsTenantContextResolver requires an authenticated principal. " +
+                "Add .RequireAuthorization() to the route or fall back to HeaderTenantContextResolver.");
+        }
+
+        var userId = principal.FindFirst(_userIdClaim)?.Value
+                     ?? principal.Identity?.Name
+                     ?? throw new InvalidOperationException(
+                         $"Missing '{_userIdClaim}' claim — user identity cannot be resolved.");
+        var tenantId = principal.FindFirst(_tenantIdClaim)?.Value ?? _defaultTenant;
+        var role = principal.FindFirst(_roleClaim)?.Value ?? "operations";
+        return new TenantContext(userId, tenantId, role);
+    }
+}

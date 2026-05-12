@@ -3,7 +3,6 @@ using System.Diagnostics;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using OpenAI.Chat;
 using OpenTelemetry;
 using OpenTelemetry.Resources;
@@ -67,8 +66,7 @@ public sealed class Scenario16_Observability : IScenario
             // .AddOtlpExporter(o => o.Endpoint = new Uri(config.OtlpEndpoint))
             .Build();
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // 2) Build the agent and decorate BOTH layers with OpenTelemetry.
         //    Chat-client layer captures LLM calls; agent layer captures the
@@ -117,6 +115,9 @@ public sealed class Scenario16_Observability : IScenario
         Console.WriteLine("  • Wrap multi-turn flows in an outer activity to get a single trace tree.");
         Console.WriteLine("  • Microsoft Agent 365 / Foundry expect spans matching the GenAI semantic");
         Console.WriteLine("    conventions — you get those for free by using UseOpenTelemetry as shown.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 07 (Responses API — server-managed state to correlate with),");
+        Console.WriteLine("                SC 23 (Annex IV high-risk run log — same trace id, audit shape).");
     }
 
     [Description("Returns weather for a city.")]

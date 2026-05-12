@@ -34,7 +34,11 @@ public sealed record ModuleReadOutput(
     string Tool,
     string Module,
     IDictionary<string, object?> Arguments,
-    object? Result);
+    object? Result,
+    // Null on success; populated when the per-tool timeout or invocation
+    // threw. SynthesisExecutor downstream can choose to surface a partial
+    // result instead of failing the whole dispute.
+    string? Error = null);
 
 public sealed record ConcurrentReadsResult(IReadOnlyList<ModuleReadOutput> Reads);
 
@@ -45,6 +49,12 @@ public sealed record DisputeOutcome(
 
 public sealed class ParallelReadsExecutor : Executor<InvoiceDisputeInput, ConcurrentReadsResult>
 {
+    // Per-tool budget. Production should pull this from config — a slow
+    // billing module shouldn't be allowed to stall the whole dispute. With
+    // five tools running in parallel this caps the worst-case wall-clock
+    // for the fan-out at the timeout value plus framework overhead.
+    private static readonly TimeSpan PerTaskTimeout = TimeSpan.FromSeconds(8);
+
     private readonly OneOSAgentRegistry _agents;
 
     public ParallelReadsExecutor(OneOSAgentRegistry agents)
@@ -84,16 +94,40 @@ public sealed class ParallelReadsExecutor : Executor<InvoiceDisputeInput, Concur
             }),
         };
 
-        var tasks = jobs.Select(async j =>
+        // Each task gets its own timeout linked to the parent cancellation
+        // token. If a single module call hangs, the synthesis still runs
+        // with a `null` Result and an Error string for that module — the
+        // workflow degrades gracefully instead of blocking on the slowest call.
+        var tasks = jobs.Select(j => RunWithTimeoutAsync(j, cancellationToken)).ToArray();
+        var reads = await Task.WhenAll(tasks).ConfigureAwait(false);
+        return new ConcurrentReadsResult(reads);
+    }
+
+    private async Task<ModuleReadOutput> RunWithTimeoutAsync(
+        (string Tool, string Module, IDictionary<string, object?> Args) j,
+        CancellationToken parentCt)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(parentCt);
+        cts.CancelAfter(PerTaskTimeout);
+
+        try
         {
             var fn = _agents.GetFunctionForDirectInvocation(j.Tool)
                 ?? throw new InvalidOperationException($"Tool '{j.Tool}' not registered in OneOSAgentRegistry.");
-            var result = await fn.InvokeAsync(new AIFunctionArguments(j.Args), cancellationToken);
+            var result = await fn.InvokeAsync(new AIFunctionArguments(j.Args), cts.Token).ConfigureAwait(false);
             return new ModuleReadOutput(j.Tool, j.Module, j.Args, result);
-        }).ToArray();
-
-        var reads = await Task.WhenAll(tasks);
-        return new ConcurrentReadsResult(reads);
+        }
+        catch (OperationCanceledException) when (!parentCt.IsCancellationRequested)
+        {
+            // Parent isn't cancelled → this was OUR timeout. Surface a
+            // partial result; the parent's cancellation propagates normally.
+            return new ModuleReadOutput(j.Tool, j.Module, j.Args, Result: null,
+                Error: $"timeout after {PerTaskTimeout.TotalSeconds:0}s");
+        }
+        catch (Exception ex)
+        {
+            return new ModuleReadOutput(j.Tool, j.Module, j.Args, Result: null, Error: ex.Message);
+        }
     }
 }
 

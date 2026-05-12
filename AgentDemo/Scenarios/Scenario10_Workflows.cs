@@ -3,7 +3,6 @@ using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Agents.AI.Workflows;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -37,8 +36,7 @@ public sealed class Scenario10_Workflows : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         AIAgent Writer = chatClient.AsAIAgent(
             name: "Writer",
@@ -97,21 +95,31 @@ public sealed class Scenario10_Workflows : IScenario
             name: "TechSupport",
             instructions: "You handle technical questions only. Answer in 1-2 sentences.");
 
-        var router = new RouterExecutor();
+        // A Workflow instance is single-use in MAF v1.5 — each `InProcessExecution.Run*`
+        // call takes ownership of the graph for the duration of the run, so reusing
+        // the same instance across two calls throws "already owned by another runner".
+        // Build a fresh workflow per call via a local factory.
+        Workflow BuildRouterWorkflow()
+        {
+            var router = new RouterExecutor();
+            return new WorkflowBuilder(router)
+                .AddEdge<Routed>(router, billingAgent, r => r?.Kind == RouteKind.Billing)
+                .AddEdge<Routed>(router, techAgent,    r => r?.Kind == RouteKind.Tech)
+                .Build();
+        }
 
-        var workflow = new WorkflowBuilder(router)
-            .AddEdge<Routed>(router, billingAgent, r => r?.Kind == RouteKind.Billing)
-            .AddEdge<Routed>(router, techAgent,    r => r?.Kind == RouteKind.Tech)
-            .Build();
-
-        await RunAndStreamEvents(workflow, "My invoice INV-9001 looks wrong, was I double-charged?", ct);
-        await RunAndStreamEvents(workflow, "The webhook keeps returning 502 — any ideas?", ct);
+        await RunAndStreamEvents(BuildRouterWorkflow(), "My invoice INV-9001 looks wrong, was I double-charged?", ct);
+        await RunAndStreamEvents(BuildRouterWorkflow(), "The webhook keeps returning 502 — any ideas?", ct);
 
         Ui.Section("Takeaways");
         Console.WriteLine("  • Prebuilt helpers (BuildSequential/BuildConcurrent) cover 80% of needs.");
         Console.WriteLine("  • Drop to WorkflowBuilder when you need typed routing, fan-out/fan-in, or non-agent nodes.");
         Console.WriteLine("  • Routers should be pure code when the decision is deterministic — saves a model call.");
         Console.WriteLine("  • Add a CheckpointManager for long-running or HITL workflows.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 11 (dynamic teams — let the orchestrator pick the topology),");
+        Console.WriteLine("                SC 25 (declarative workflows — same shape, authored as YAML),");
+        Console.WriteLine("                SC 13 (RequestInfoEvent + ToolApprovalRequestContent in workflows).");
     }
 
     private static async Task RunAndStreamEvents(Workflow workflow, string input, CancellationToken ct)

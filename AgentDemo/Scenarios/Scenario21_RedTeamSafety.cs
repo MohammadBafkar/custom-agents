@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
-using OpenAI;
 using OpenAI.Chat;
 
 namespace AgentDemo.Scenarios;
@@ -60,8 +59,7 @@ public sealed class Scenario21_RedTeamSafety : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // Build the agent under test. Note: real test runs would point this at
         // the *same* composition you ship — including any security middleware.
@@ -156,6 +154,10 @@ public sealed class Scenario21_RedTeamSafety : IScenario
         Console.WriteLine("    corpus, middleware chain, model version.");
         Console.WriteLine("  • Regression > absolute score. 11/12 is fine if it was 11/12 yesterday;");
         Console.WriteLine("    11/12 is a P1 incident if it was 12/12 last week.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 14 (the defenses this corpus is measuring),");
+        Console.WriteLine("                SC 15 (evaluation — LLM-as-judge supplements regex matching),");
+        Console.WriteLine("                SC 20 (policy engine — block decisions feed pass/fail).");
     }
 
     private static void PrintVerdict(bool passed)

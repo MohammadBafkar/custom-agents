@@ -20,13 +20,17 @@ monolith car rental/subscription platform.
 
 ```
 custom-agents/
+├── Directory.Build.props                       # shared TFM/Nullable/LangVersion/NoWarn for every project
+├── Directory.Packages.props                    # NuGet Central Package Management — all versions pinned here
 ├── AgentDemo/                                  # console: pick a scenario from a menu
 │   ├── AgentDemo.csproj
 │   ├── Program.cs                              # menu dispatcher
 │   ├── Support/
-│   │   ├── AppConfig.cs                        # loads OPENAI_API_KEY + model
+│   │   ├── AppConfig.cs                        # provider config + config.CreateChatClient()
 │   │   ├── IScenario.cs
-│   │   └── Ui.cs                               # console pretty-print
+│   │   ├── Ui.cs                               # console pretty-print + Ui.RunTurnAsync helper
+│   │   ├── Pii/                                # extracted from Scenario 19: vault, detector, gateway, …
+│   │   └── Pipeline/                           # extracted from Scenario 17: ledger, budget, cache, …
 │   └── Scenarios/                              # order: simple → advanced
 │       ├── Scenario00_LibraryOverview.cs       # the library stack: MEAI / Agents AI / tokenizers / adapters
 │       ├── Scenario01_BasicAgent.cs            # AsAIAgent, RunAsync, streaming, sessions
@@ -57,14 +61,18 @@ custom-agents/
 │       └── Scenario26_AGUI.cs                  # AG-UI client (HTTP POST + SSE) against MapAGUI server
 ├── ProductionAssistant/                        # ASP.NET Core + SSE-streaming DevOps frontend
     ├── ProductionAssistant.csproj
-    ├── Program.cs                              # DI, CORS, rate limit, OTel, endpoints
+    ├── Program.cs                              # DI, CORS, rate limit, OTel (tracing+metrics), JwtBearer (optional), endpoints
     ├── appsettings.json
     ├── Agent/
     │   ├── DevOpsAssistantFactory.cs           # composes the production agent
-    │   ├── ConversationStore.cs                # per-user sessions + transcripts (in-mem)
-    │   ├── PendingApprovalsStore.cs            # in-flight approvals across requests
+    │   ├── ConversationStore.cs                # IConversationStore + in-mem impl (ImmutableList swap, LRU cap)
+    │   ├── SessionStore.cs                     # ISessionStore — AgentSession persisted as JSON blob
+    │   ├── PendingApprovalsStore.cs            # IPendingApprovalsStore + in-mem impl with SweepOlderThan
+    │   ├── PendingApprovalsCleanupService.cs   # hosted: drops approvals older than PendingApprovalTtl
+    │   ├── ApprovalHistoryStore.cs             # IApprovalHistoryStore + audit-log impl
+    │   ├── AgentRequestScope.cs                # IDisposable per-request scope (counters + citations)
     │   ├── ContextProviders/RunbookRagProvider.cs
-    │   ├── Middleware/SecurityChatClient.cs
+    │   ├── Middleware/SecurityChatClient.cs    # reads counters from ChatOptions.AdditionalProperties
     │   └── Tools/DevOpsTools.cs                # PRs, builds, incidents, deploys, pages
     ├── Endpoints/ChatEndpoints.cs              # minimal API + SSE streaming
     └── wwwroot/                                # plain HTML/JS/CSS, no build step
@@ -80,7 +88,12 @@ custom-agents/
     │   ├── Orchestration/OneOSOrchestrator.cs  # mock planner for cross-module flows
     │   ├── Policy/OneOSPolicyCatalog.cs        # deterministic tool-risk policy
     │   ├── Knowledge/SupportKnowledgeCatalog.cs
-    │   └── State/                              # in-memory conversations + approvals
+    │   ├── Security/                           # PiiVault (per-tenant), SecurityChatClient, tenant resolvers
+    │   │   ├── PiiVault.cs                     # per-tenant partitions, single-scan Detokenize
+    │   │   ├── SecurityChatClient.cs           # reads tenant from ChatOptions.AdditionalProperties
+    │   │   └── TenantContextResolver.cs        # HeaderTenantContextResolver (dev) + JwtClaimsTenantContextResolver (prod)
+    │   ├── Workflows/                          # OneOSInvoiceDisputeWorkflow with per-task timeouts
+    │   └── State/                              # IConversationStore / ISessionStore / IApprovalStore (tenant-keyed)
     ├── Endpoints/OneOSEndpoints.cs             # API + POST-based SSE stream
     └── wwwroot/                                # assistant shell, graph, timeline, policy, citations
         ├── index.html
@@ -574,33 +587,44 @@ dotnet run -- 10
 | Agent composition | [DevOpsAssistantFactory.cs](ProductionAssistant/Agent/DevOpsAssistantFactory.cs) |
 | Tools (read-only + mutating) | [DevOpsTools.cs](ProductionAssistant/Agent/Tools/DevOpsTools.cs) |
 | RAG grounding | [RunbookRagProvider.cs](ProductionAssistant/Agent/ContextProviders/RunbookRagProvider.cs) |
-| PII + jailbreak guard | [SecurityChatClient.cs](ProductionAssistant/Agent/Middleware/SecurityChatClient.cs) |
+| PII + jailbreak guard | [SecurityChatClient.cs](ProductionAssistant/Agent/Middleware/SecurityChatClient.cs) (counters flow through `ChatOptions.AdditionalProperties`) |
 | Approvals (HITL) | [ChatEndpoints.cs](ProductionAssistant/Endpoints/ChatEndpoints.cs) (`/approvals`) + [app.js](ProductionAssistant/wwwroot/app.js) modal |
-| SSE streaming | [ChatEndpoints.cs](ProductionAssistant/Endpoints/ChatEndpoints.cs) `StreamAgentResponseAsync` |
-| Per-user rate limit | [Program.cs](ProductionAssistant/Program.cs) `AddRateLimiter("per-user")` |
-| OpenTelemetry | [Program.cs](ProductionAssistant/Program.cs) `WithTracing` + factory's `UseOpenTelemetry` |
-| Conversation persistence | [ConversationStore.cs](ProductionAssistant/Agent/ConversationStore.cs) (in-mem; swap for Redis/Cosmos) |
+| Orphan-approval cleanup | [PendingApprovalsCleanupService.cs](ProductionAssistant/Agent/PendingApprovalsCleanupService.cs) (`Assistant:PendingApprovalTtl`) |
+| SSE streaming + dedup | [ChatEndpoints.cs](ProductionAssistant/Endpoints/ChatEndpoints.cs) `StreamAgentResponseAsync` (tool-call / tool-result / usage all deduped) |
+| Per-identity rate limit | [Program.cs](ProductionAssistant/Program.cs) `AddRateLimiter("per-user")` — falls back to remote-IP when `X-User-Id` is missing |
+| OpenTelemetry | [Program.cs](ProductionAssistant/Program.cs) `WithTracing` + `WithMetrics` (Microsoft.Extensions.AI meter) + factory's `UseOpenTelemetry` |
+| Conversation persistence | [ConversationStore.cs](ProductionAssistant/Agent/ConversationStore.cs) implements `IConversationStore`; transcripts are `ImmutableList` swapped via CAS; per-user count capped by `Assistant:MaxSessionsPerUser` |
+| Session-as-blob | [SessionStore.cs](ProductionAssistant/Agent/SessionStore.cs) — `agent.SerializeSessionAsync` / `DeserializeSessionAsync`, portable across replicas |
 | A2A hosting | [Program.cs](ProductionAssistant/Program.cs) `AddA2AServer` + `MapA2AHttpJson` |
+| AG-UI hosting | [Program.cs](ProductionAssistant/Program.cs) `app.MapAGUI("/agui/devops-assistant", agent)` |
+| Optional JwtBearer auth | [Program.cs](ProductionAssistant/Program.cs) gated on `Assistant:Auth:JwtBearer:Authority`; protects `/a2a/*` + `/agui/*` |
 
 ### Integrating with an existing app
 
 The production assistant is intentionally small to make integration obvious:
 
 1. **Backend.** Copy `Agent/` and `Endpoints/ChatEndpoints.cs` into your app.
-   Register `DevOpsAssistantFactory`, `AIAgent`, `ConversationStore`, and
-   `PendingApprovalsStore` in DI. Map the endpoints. Replace the
-   `X-User-Id` header with your real auth principal.
+   Register `DevOpsAssistantFactory` and `AIAgent`, plus the four store
+   interfaces (`IConversationStore`, `ISessionStore`, `IPendingApprovalsStore`,
+   `IApprovalHistoryStore`) and the `PendingApprovalsCleanupService` hosted
+   service. Map the endpoints.
 2. **Frontend.** The three files in `wwwroot/` are framework-agnostic. The
    important pieces:
    - `streamPost` shows how to consume an SSE stream from `fetch` (so it
      works for `POST`, unlike `EventSource`).
    - The `approval` SSE event payload describes which tools want to run;
      render your own modal and `POST` back to `/approvals`.
-3. **Storage.** Replace `ConversationStore` and `PendingApprovalsStore` with
-   Redis/Cosmos/Postgres. Use `AIAgent.SerializeSessionAsync` /
-   `DeserializeSessionAsync` to persist sessions.
-4. **Identity.** Wire Entra ID / OAuth and key conversations off the
-   authenticated principal id instead of a header.
+3. **Storage.** The in-memory implementations are dev-only. Drop in
+   Redis/Cosmos/Postgres impls behind the same four interfaces — endpoint
+   code doesn't change. Sessions persist via the framework's
+   `SerializeSessionAsync` / `DeserializeSessionAsync` already (see
+   `SessionStore.cs`).
+4. **Identity.** Set `Assistant:Auth:JwtBearer:Authority` (and `Audience`)
+   in configuration to require a validated bearer token on the
+   externally-exposed endpoints (`/a2a/*`, `/agui/*`). The internal UI
+   continues to use the `X-User-Id` header — replace `ResolveUser(ctx)` in
+   `ChatEndpoints.cs` with one that reads `ctx.User.FindFirst("oid")` (or
+   your tenant's principal claim) once auth is enforced everywhere.
 
 ## Run the OneOSAssistant
 
@@ -631,7 +655,14 @@ Try the preset prompts:
 | Orchestrator decisions | [OneOSOrchestrator.cs](OneOSAssistant/Agent/Orchestration/OneOSOrchestrator.cs) |
 | Tool risk / approval policy | [OneOSPolicyCatalog.cs](OneOSAssistant/Agent/Policy/OneOSPolicyCatalog.cs) |
 | Freshdesk/markdown support shape | [SupportKnowledgeCatalog.cs](OneOSAssistant/Agent/Knowledge/SupportKnowledgeCatalog.cs) |
-| Resumable conversation stores | [OneOSConversationStore.cs](OneOSAssistant/Agent/State/OneOSConversationStore.cs) |
+| Tenant-keyed conversation store | [OneOSConversationStore.cs](OneOSAssistant/Agent/State/OneOSConversationStore.cs) — keys by `(tenantId, userId)` |
+| Tenant-namespaced session store | [OneOSSessionStore.cs](OneOSAssistant/Agent/State/OneOSSessionStore.cs) — blob keys `{tenantId}/{conversationId}` |
+| Approval orphan-cleanup | [PendingApprovalsCleanupService.cs](OneOSAssistant/Agent/State/PendingApprovalsCleanupService.cs) |
+| Tenant-partitioned PII vault | [PiiVault.cs](OneOSAssistant/Agent/Security/PiiVault.cs) — per-tenant token maps, single-scan detokenize |
+| Tenant resolver (dev vs prod) | [TenantContextResolver.cs](OneOSAssistant/Agent/Security/TenantContextResolver.cs) — `HeaderTenantContextResolver` (X-User-* headers) and `JwtClaimsTenantContextResolver` (validated JWT claims) |
+| Workflow with per-task timeout | [OneOSInvoiceDisputeWorkflow.cs](OneOSAssistant/Agent/Workflows/OneOSInvoiceDisputeWorkflow.cs) — partial-result on slow module |
+| OpenTelemetry | [Program.cs](OneOSAssistant/Program.cs) `WithTracing` + `WithMetrics` + `HttpClientInstrumentation` |
+| Optional JwtBearer auth | [Program.cs](OneOSAssistant/Program.cs) gated on `Assistant:Auth:JwtBearer:Authority` |
 | API + SSE stream | [OneOSEndpoints.cs](OneOSAssistant/Endpoints/OneOSEndpoints.cs) |
 | Angular-like assistant UI shell | [index.html](OneOSAssistant/wwwroot/index.html), [app.js](OneOSAssistant/wwwroot/app.js), [styles.css](OneOSAssistant/wwwroot/styles.css) |
 
@@ -652,7 +683,9 @@ state-changing actions behind deterministic policy and approval gates.
 | `A2A.AspNetCore` | Agent-card discovery and A2A ASP.NET Core endpoint helpers |
 | `Microsoft.Extensions.AI` | `IChatClient`, function tools, structured outputs, middleware |
 | `Microsoft.Extensions.AI.Evaluation.*` | Quality / NLP evaluators (Scenario 15) |
-| `OpenTelemetry.*` | Traces + OTLP exporter |
+| `OpenTelemetry.*` | Traces + metrics + OTLP exporter |
+| `OpenTelemetry.Instrumentation.AspNetCore` / `.Http` | Framework spans on both web apps |
+| `Microsoft.AspNetCore.Authentication.JwtBearer` | Optional bearer-token auth on PA's `/a2a/*` + `/agui/*` and on OneOS (config-gated) |
 | `ModelContextProtocol` | MCP client (referenced; not exercised in the demo) |
 | `OpenAI` | Underlying OpenAI .NET SDK |
 
@@ -660,8 +693,12 @@ state-changing actions behind deterministic policy and approval gates.
 
 - **Azure OpenAI** / **Foundry agents** — the API surface is the same; only the
   client construction changes. See `AzureOpenAIClient` / `AIProjectClient` docs.
-- **Cosmos / Redis history providers** — referenced in the README but not
-  wired up; in-memory stores are fine to read the code.
+- **Durable conversation stores.** Both web apps inject store *interfaces*
+  (`IConversationStore`, `ISessionStore`, `IPendingApprovalsStore`,
+  `IApprovalHistoryStore` in PA; `IConversationStore`, `ISessionStore`,
+  `IApprovalStore` in OneOS), but only the in-memory implementations ship.
+  Wire Redis/Cosmos/Postgres impls behind the same interfaces — endpoint
+  code doesn't change.
 - **Safety evaluators** — `Microsoft.Extensions.AI.Evaluation.Safety` needs
   a Foundry endpoint, which is out of scope for an OpenAI-direct demo.
 - **Durable A2A session/task stores** — the ASP.NET Core A2A host uses the
@@ -669,3 +706,8 @@ state-changing actions behind deterministic policy and approval gates.
 - **MCP server integration** — the package is referenced and the pattern is
   identical to function tools (`mcpClient.ListToolsAsync()` returns `AITool` objects).
   Add a dedicated scenario once you have a stable MCP server to call.
+- **Concrete IdP wiring.** `Assistant:Auth:JwtBearer:Authority` (+ optional
+  `Audience`) turns on JwtBearer validation in both web apps, and OneOS
+  switches its `ITenantContextResolver` to a claims-reading impl. The
+  specific authority/audience values depend on which IdP you choose
+  (Entra ID, Auth0, Keycloak, …) so the repo leaves them unset.

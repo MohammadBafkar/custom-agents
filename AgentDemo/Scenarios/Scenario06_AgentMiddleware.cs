@@ -2,7 +2,6 @@ using System.ComponentModel;
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 
 namespace AgentDemo.Scenarios;
 
@@ -75,8 +74,7 @@ public sealed class Scenario06_AgentMiddleware : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        var bareChatClient = openAi.GetChatClient(config.Model).AsIChatClient();
+        var bareChatClient = config.CreateChatClient().AsIChatClient();
 
         // --- Step 1: IChatClient middleware ---
         //
@@ -200,6 +198,10 @@ public sealed class Scenario06_AgentMiddleware : IScenario
         Console.WriteLine("    the non-streaming overload is set.");
         Console.WriteLine("  • Function Invocation middleware needs FunctionInvokingChatClient");
         Console.WriteLine("    under the hood (ChatClientAgent provides it automatically).");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 14 (security middleware — redact/guard/rate-limit),");
+        Console.WriteLine("                SC 17 (cost middleware — accountant/budget/cache/route),");
+        Console.WriteLine("                SC 24 (declarative agents — middleware still wires around them).");
     }
 
     // -----------------------------------------------------------------

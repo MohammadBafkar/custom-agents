@@ -1,7 +1,6 @@
 using AgentDemo.Support;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using OpenAI;
 using OpenAI.Chat;
 using ChatMessage = Microsoft.Extensions.AI.ChatMessage;
 
@@ -47,8 +46,7 @@ public sealed class Scenario04_ContextProviders : IScenario
     {
         Ui.Header(Number, Title);
 
-        var openAi = config.CreateOpenAIClient();
-        ChatClient chatClient = openAi.GetChatClient(config.Model);
+        var chatClient = config.CreateChatClient();
 
         // --- Part 1: A memory-style provider ---
         Ui.Section("Part 1: Memory provider (user preferences)");
@@ -63,8 +61,8 @@ public sealed class Scenario04_ContextProviders : IScenario
         });
 
         var session = await prefAgent.CreateSessionAsync(ct);
-        await Turn(prefAgent, session, "I prefer responses in metric units and bullet points.", ct);
-        await Turn(prefAgent, session, "How far is the Moon from Earth?", ct);
+        await Ui.RunTurnAsync(prefAgent, "I prefer responses in metric units and bullet points.", ct, session);
+        await Ui.RunTurnAsync(prefAgent, "How far is the Moon from Earth?", ct, session);
 
         // --- Part 2: A RAG-style provider ---
         Ui.Section("Part 2: RAG provider (document grounding)");
@@ -84,23 +82,18 @@ public sealed class Scenario04_ContextProviders : IScenario
         });
 
         var ragSession = await ragAgent.CreateSessionAsync(ct);
-        await Turn(ragAgent, ragSession, "What's our policy on staging deployments after 4pm Friday?", ct);
-        await Turn(ragAgent, ragSession, "Do we have a published SLA for the auth service?", ct);
-        await Turn(ragAgent, ragSession, "What's the capital of France?", ct); // out-of-corpus → should decline.
+        await Ui.RunTurnAsync(ragAgent, "What's our policy on staging deployments after 4pm Friday?", ct, ragSession);
+        await Ui.RunTurnAsync(ragAgent, "Do we have a published SLA for the auth service?", ct, ragSession);
+        await Ui.RunTurnAsync(ragAgent, "What's the capital of France?", ct, ragSession); // out-of-corpus → should decline.
 
         Ui.Section("Takeaways");
         Console.WriteLine("  • Providers run AROUND each invocation: inject before, learn after.");
         Console.WriteLine("  • Keep provider instances STATELESS. Per-session state lives on AgentSession.StateBag.");
         Console.WriteLine("  • Use a context provider for unconditional injection; use tools for on-demand fetch.");
         Console.WriteLine("  • Production: use TextSearchProvider + a real VectorStore (Azure AI Search, pgvector, Redis).");
-    }
-
-    private static async Task Turn(AIAgent agent, AgentSession session, string text, CancellationToken ct)
-    {
-        Ui.User(text);
-        var resp = await agent.RunAsync(text, session, cancellationToken: ct);
-        Ui.AgentPrefix(agent.Name ?? "agent");
-        Console.WriteLine(resp.Text);
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 05 (session persistence — durable conversation state),");
+        Console.WriteLine("                SC 19 (PII vault as a privacy-aware context layer).");
     }
 
     // --------------------------------------------------------------------

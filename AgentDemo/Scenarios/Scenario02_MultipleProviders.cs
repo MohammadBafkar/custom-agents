@@ -119,6 +119,9 @@ public sealed class Scenario02_MultipleProviders : IScenario
         Console.WriteLine("  • Match the model to the task. Don't pay frontier prices for a JSON extractor.");
         Console.WriteLine("  • Production tip: keep provider construction in ONE place (a factory). Swap by");
         Console.WriteLine("    config so you can A/B in staging without redeploying.");
+        Console.WriteLine();
+        Console.WriteLine("  Also seen in: SC 00 (library map — where IChatClient sits),");
+        Console.WriteLine("                SC 17 (cost/cache/route — multi-tier routing across providers).");
     }
 
     // -------- Live builders --------

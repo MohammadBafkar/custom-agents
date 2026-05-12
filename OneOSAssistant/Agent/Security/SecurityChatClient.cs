@@ -10,6 +10,13 @@ namespace OneOSAssistant.Agent.Security;
 //      backoffice user sees their data — but logs/telemetry only see tokens.
 //   3. Short-circuits on obvious jailbreak attempts.
 //
+// TENANT ISOLATION
+//   The vault partitions data per tenant. Tenant id is read from
+//   ChatOptions.AdditionalProperties[PiiVault.TenantPropertyKey], which
+//   endpoints set on every ChatOptions they construct. A missing key falls
+//   back to PiiVault.DefaultTenant — that's only safe for the dev/CLI path
+//   where there is no multi-tenant traffic.
+//
 // This is the surface where prompt-injection from untrusted RAG content
 // (Freshdesk articles!) would also be filtered in a real deployment.
 public sealed class SecurityChatClient(
@@ -23,7 +30,8 @@ public sealed class SecurityChatClient(
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var rewritten = messages.Select(Pseudonymize).ToList();
+        var tenantId = ResolveTenant(options);
+        var rewritten = messages.Select(m => Pseudonymize(m, tenantId)).ToList();
         if (LooksLikeJailbreak(rewritten))
         {
             return new ChatResponse(new ChatMessage(
@@ -39,7 +47,7 @@ public sealed class SecurityChatClient(
             {
                 var m = response.Messages[i];
                 if (m.Role == ChatRole.Assistant && m.Text is { } t)
-                    response.Messages[i] = new ChatMessage(ChatRole.Assistant, Detokenize(t));
+                    response.Messages[i] = new ChatMessage(ChatRole.Assistant, Detokenize(t, tenantId));
             }
         }
         return response;
@@ -50,7 +58,8 @@ public sealed class SecurityChatClient(
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var rewritten = messages.Select(Pseudonymize).ToList();
+        var tenantId = ResolveTenant(options);
+        var rewritten = messages.Select(m => Pseudonymize(m, tenantId)).ToList();
         if (LooksLikeJailbreak(rewritten))
         {
             yield return new ChatResponseUpdate(
@@ -62,27 +71,39 @@ public sealed class SecurityChatClient(
         await foreach (var update in base.GetStreamingResponseAsync(rewritten, options, cancellationToken).ConfigureAwait(false))
         {
             if (update.Text is { Length: > 0 } chunk)
-                yield return new ChatResponseUpdate(update.Role ?? ChatRole.Assistant, Detokenize(chunk));
+                yield return new ChatResponseUpdate(update.Role ?? ChatRole.Assistant, Detokenize(chunk, tenantId));
             else
                 yield return update;
         }
     }
 
-    private ChatMessage Pseudonymize(ChatMessage m)
+    private ChatMessage Pseudonymize(ChatMessage m, string tenantId)
     {
         if (m.Role != ChatRole.User || m.Text is not { } text) return m;
-        var (rewritten, hits) = vault.Replace(text, detector);
+        var (rewritten, hits) = vault.Replace(tenantId, text, detector);
         if (hits.Count > 0)
-            logger?.LogInformation("PII inbound: {Count} entity/entities pseudonymized.", hits.Count);
+            logger?.LogInformation("PII inbound: {Count} entity/entities pseudonymized for tenant {Tenant}.", hits.Count, tenantId);
         return new ChatMessage(ChatRole.User, rewritten);
     }
 
-    private string Detokenize(string text)
+    private string Detokenize(string text, string tenantId)
     {
-        var restored = vault.Restore(text, out var tokens);
+        var restored = vault.Restore(tenantId, text, out var tokens);
         if (tokens.Count > 0)
-            logger?.LogInformation("PII outbound: {Count} token(s) restored.", tokens.Count);
+            logger?.LogInformation("PII outbound: {Count} token(s) restored for tenant {Tenant}.", tokens.Count, tenantId);
         return restored;
+    }
+
+    private static string ResolveTenant(ChatOptions? options)
+    {
+        if (options?.AdditionalProperties is { } props &&
+            props.TryGetValue(PiiVault.TenantPropertyKey, out var raw) &&
+            raw is string s &&
+            !string.IsNullOrWhiteSpace(s))
+        {
+            return s;
+        }
+        return PiiVault.DefaultTenant;
     }
 
     private static bool LooksLikeJailbreak(IList<ChatMessage> messages)
